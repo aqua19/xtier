@@ -207,6 +207,36 @@ def _check_h200_config():
         assert res_start.returncode == 0, res_start.stderr
         start_args = res_start.stdout.splitlines()
         assert '--ipc=host' in start_args and 'memlock=-1' in start_args and '--cap-add=SYS_NICE' in start_args
+        assert any(a.endswith(':/opt/src/xtier/xtier/engine/lib') for a in start_args)
+
+        # Dry-run systemd entrypoint & installer and verify key unit directives
+        systemd_dir = offline_dir / 'systemd'
+        res_entry = subprocess.run(
+            [bash, str(systemd_dir / 'service_entrypoint.sh')],
+            env={**os.environ, 'REPO_ROOT': str(ROOT), 'M': '/tmp/fake-ds41-1214', 'DRYRUN': '1'},
+            capture_output=True, text=True, check=False,
+        )
+        assert res_entry.returncode == 0, res_entry.stderr
+        assert '--fp8-gemm-backend' in res_entry.stdout and '--tp-size' in res_entry.stdout
+
+        res_inst = subprocess.run(
+            [bash, str(systemd_dir / 'install_systemd_service.sh')],
+            env={**os.environ, 'DRYRUN': '1'}, capture_output=True, text=True, check=False,
+        )
+        assert res_inst.returncode == 0, res_inst.stderr
+        assert 'UNIT_DST=/etc/systemd/system/ds41-h200-xtier.service' in res_inst.stdout
+
+        unit_text = (systemd_dir / 'ds41-h200-xtier.service').read_text(encoding='utf-8')
+        for required in (
+            'CPUWeight=10000',
+            'LimitMEMLOCK=infinity',
+            'After=network-online.target',
+            'docker.service',
+            'nvidia-persistenced.service',
+            'service_entrypoint.sh',
+            'WantedBy=multi-user.target',
+        ):
+            assert required in unit_text, f'missing {required} in ds41-h200-xtier.service'
 
 
 def main() -> None:

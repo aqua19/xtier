@@ -1,0 +1,57 @@
+[Unit]
+Description=DeepSeek-V4.1-Flash-1214 on 2x NVIDIA H200 (XTier v0.2.3 + SGLang, Air-Gapped Docker)
+Documentation=https://github.com/aqua19/xtier/blob/main/configs/ds41-h200-tp2/offline/README.md
+After=network-online.target local-fs.target docker.service nvidia-persistenced.service nvidia-fabricmanager.service
+Wants=network-online.target nvidia-persistenced.service nvidia-fabricmanager.service
+Requires=docker.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/xtier/ds41-h200-xtier.env
+
+# Protect XTier CPU MoE workers against background/SSH CPU contention (see docs/faq.md)
+CPUWeight=10000
+TasksMax=infinity
+LimitMEMLOCK=infinity
+LimitNOFILE=1048576
+
+# Clean up any leftover container with the same name and ensure persistent cache/engine dirs exist
+ExecStartPre=-/usr/bin/docker rm -f ${CONTAINER_NAME}
+ExecStartPre=/usr/bin/mkdir -p ${CACHE_DIR}/flashinfer ${CACHE_DIR}/triton ${CACHE_DIR}/configs ${CACHE_DIR}/logs ${CACHE_DIR}/engine-lib
+ExecStartPre=/usr/bin/test -d ${MODEL_DIR}
+
+# Run container in foreground so systemd supervises lifecycle, logs (journalctl), and clean shutdown
+ExecStart=/usr/bin/docker run --rm --init --name ${CONTAINER_NAME} \
+  --gpus all \
+  --network host \
+  --ipc=host \
+  --shm-size=${SHM_SIZE} \
+  --ulimit memlock=-1 \
+  --ulimit stack=67108864 \
+  --cap-add=SYS_NICE \
+  --security-opt seccomp=unconfined \
+  --env-file /etc/xtier/ds41-h200-xtier.env \
+  -v ${MODEL_DIR}:/models/ds41-1214:ro \
+  -v ${CACHE_DIR}/flashinfer:/root/.cache/flashinfer \
+  -v ${CACHE_DIR}/triton:/root/.triton \
+  -v ${CACHE_DIR}/configs:/configs \
+  -v ${CACHE_DIR}/logs:/logs \
+  -v ${CACHE_DIR}/engine-lib:/opt/src/xtier/xtier/engine/lib \
+  ${IMAGE_TAG} \
+  bash /opt/src/xtier/configs/ds41-h200-tp2/offline/systemd/service_entrypoint.sh
+
+ExecStop=/usr/bin/docker stop -t 45 ${CONTAINER_NAME}
+ExecStopPost=-/usr/bin/docker rm -f ${CONTAINER_NAME}
+
+# Give cold boot / first-time FlashInfer JIT + 510GB weight load plenty of startup headroom
+TimeoutStartSec=1800
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=15
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ds41-h200-xtier
+
+[Install]
+WantedBy=multi-user.target

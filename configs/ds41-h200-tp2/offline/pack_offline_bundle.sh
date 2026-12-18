@@ -57,11 +57,14 @@ need_cmd curl
 need_cmd python3
 need_cmd sha256sum
 
-mkdir -p "$OUT_DIR"/{host-debs/kernel,host-debs/sysdeps,docker,nvidia-ctk,driver,scripts}
+mkdir -p "$OUT_DIR"/{host-debs/kernel,host-debs/sysdeps,docker,nvidia-ctk,driver,scripts,systemd}
 
-# Copy air-gapped helper scripts into the bundle so the target machine has everything in one directory
+# Copy air-gapped helper & systemd auto-start scripts into the bundle so the target machine has everything in one directory
 cp -f "$SCRIPT_DIR/install_host_offline.sh" "$OUT_DIR/scripts/"
 cp -f "$SCRIPT_DIR/start_container.sh" "$OUT_DIR/scripts/"
+cp -f "$SCRIPT_DIR/systemd/install_systemd_service.sh" "$OUT_DIR/scripts/"
+cp -f "$SCRIPT_DIR/systemd/ds41-h200-xtier.service" "$OUT_DIR/systemd/"
+cp -f "$SCRIPT_DIR/systemd/ds41-h200-xtier.env.example" "$OUT_DIR/systemd/"
 cp -f "$SCRIPT_DIR/README.md" "$OUT_DIR/OFFLINE_README.md"
 chmod +x "$OUT_DIR/scripts/"*.sh
 

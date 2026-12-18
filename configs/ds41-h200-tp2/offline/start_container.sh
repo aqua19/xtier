@@ -24,7 +24,7 @@ if [ "$DRYRUN" != 1 ]; then
     echo "ERROR: MODEL_DIR does not exist: $MODEL_DIR" >&2
     exit 1
   fi
-  mkdir -p "$CACHE_DIR"/{flashinfer,triton,configs,logs}
+  mkdir -p "$CACHE_DIR"/{flashinfer,triton,configs,logs,engine-lib}
 fi
 
 CMD=(
@@ -43,6 +43,7 @@ CMD=(
   -v "${CACHE_DIR}/triton:/root/.triton"
   -v "${CACHE_DIR}/configs:/configs"
   -v "${CACHE_DIR}/logs:/logs"
+  -v "${CACHE_DIR}/engine-lib:/opt/src/xtier/xtier/engine/lib"
   "$IMAGE_TAG"
   sleep infinity
 )

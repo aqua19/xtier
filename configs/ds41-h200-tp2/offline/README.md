@@ -14,7 +14,8 @@ Running `pack_offline_bundle.sh` on any internet-connected `x86_64` Linux machin
 | `docker/` | Aligned `containerd.io`, `docker-ce-cli`, `docker-ce`, `docker-buildx-plugin`, `docker-compose-plugin` (`noble`) | Offline Docker Engine |
 | `nvidia-ctk/` | Version-aligned 4-package `nvidia-container-toolkit` (`ubuntu2404`) | Exposes host H200 GPUs and driver into Docker |
 | `xtier-h200-ds41-v0.2.3.tar.zst` | Pre-built container with Python 3.12, PyTorch 2.15 (`cu130`), SGLang `22cc4c02cb`, XTier, **`flashinfer-cubin==0.7.7`**, and **`flashinfer-jit-cache==0.7.7`** | Eliminates all runtime pip/GitHub/FlashInfer internet calls |
-| `scripts/` | `install_host_offline.sh`, `start_container.sh` | Automated air-gapped host bring-up and container launch |
+| `scripts/` | `install_host_offline.sh`, `start_container.sh`, `install_systemd_service.sh` | Automated air-gapped host bring-up, manual container launch, and systemd boot auto-start installer |
+| `systemd/` | `ds41-h200-xtier.service`, `ds41-h200-xtier.env.example` | Production `systemd` boot auto-start unit (`CPUWeight=10000`, `LimitMEMLOCK=infinity`, persistent `engine-lib`/JIT mounts) |
 | `SHA256SUMS` | Checksums for all packaged files | Integrity check after physical media transfer |
 
 Separately carry:
@@ -26,7 +27,7 @@ Separately carry:
 ## Step 1 — Build the Offline Bundle (Internet Machine, No GPU Needed)
 
 ```bash
-git clone -b feat/h200-sm90-ds41-1214 https://github.com/aqua19/xtier.git
+git clone https://github.com/aqua19/xtier.git
 cd xtier
 
 # Optional: use China mirrors if faster
@@ -84,3 +85,28 @@ M=/models/ds41-1214 PY=/opt/xtier-env/bin/python HOST=0.0.0.0 PORT=18194 \
 ```
 
 After passing `bench/copy_test.py` (`0/8` diffs), calibrate `/configs/h200-tp2-sps-table.json` via `tools/sps_profile.py` (see [`../README.md`](../README.md)) and launch production with `DSPARK=1 XTIER_CACHE_ELASTIC=1 SPS_TABLE=/configs/h200-tp2-sps-table.json`.
+
+---
+
+## Step 4 — Enable Production `systemd` Boot Auto-Start
+
+Once smoke testing and `sps-table.json` calibration are complete, stop the interactive container (`docker rm -f ds41-h200`) and hand lifecycle management over to `systemd`:
+
+```bash
+cd /data/offline/h200-offline-bundle
+sudo bash scripts/install_systemd_service.sh
+
+# Customize MODEL_DIR, XTIER_THREADS, NO_NVLINK, ENGRAM, LAYOUT, PORT, DSPARK
+sudo nano /etc/xtier/ds41-h200-xtier.env
+
+# Start now & verify logs (auto-builds host CPU engine once into /data/xtier-cache/engine-lib,
+# auto-loads /data/xtier-cache/configs/h200-tp2-sps-table.json if present)
+sudo systemctl start ds41-h200-xtier.service
+journalctl -u ds41-h200-xtier.service -f
+```
+
+Key design details of `ds41-h200-xtier.service`:
+- **`After=docker.service nvidia-persistenced.service nvidia-fabricmanager.service`**: waits for GPU driver persistence, NVSwitch fabric initialization, and Docker before launching.
+- **`CPUWeight=10000` & `LimitMEMLOCK=infinity`**: prevents SSH/cron/monitoring jobs from starving XTier's AVX-512 MoE threads (see `docs/faq.md`) and allows unlimited CUDA host page locking.
+- **Persistent `/data/xtier-cache/engine-lib` + `flashinfer` + `triton` mounts**: survives container recreation and reboots with zero re-compilation; `service_entrypoint.sh` automatically rebuilds the native engine on first boot if `engine-lib/` is empty.
+- **Clean shutdown (`--rm --init`, `docker stop -t 45`)**: `service_entrypoint.sh` uses `exec` so `SIGTERM` reaches SGLang cleanly without leaving orphan GPU allocations.
