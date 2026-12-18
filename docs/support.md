@@ -41,6 +41,7 @@ MiniMax-M3.1-Flash 只在 RTX PRO 5000 上跑过整模型，用 SGLang 的 M3.1 
 | 第二张卡当热专家池 | **真实的异构卡**（如 PRO 5000 + PRO 4500、5090 + 5070 Ti） | 未验证 | 未验证 | 未验证 |
 | `TP=2` | 2× RTX 5070 Ti + Zen2 | 未验证 | 配置已准备（[configs](../configs/glm53-2x5070ti-zen2/README.md)），未验证 | 未验证 |
 | `TP=2` | 2× NVIDIA L20 48 GB（SM89） | 未验证 | 未验证 | 社区实测配置（[configs](../configs/ds41-l20-tp2/README.md)，#18） |
+| `TP=2` | 2× NVIDIA H200 141 GB（SM90） | 未验证 | 未验证 | 配置已准备（[configs](../configs/ds41-h200-tp2/README.md)），待 H200 实机验证 |
 | `TP=4` | | 未验证 | 未验证 | 未验证 |
 | 流水线并行（PP） | | 不支持 | 不支持 | 不支持 |
 

@@ -1,11 +1,13 @@
-"""Lossless SM120 prefill hooks for DeepSeek V4.1:
+"""Lossless SM90+/SM120 prefill hooks for DeepSeek V4.1:
 1. ``XTIER_DS_MHC_POST_TRITON``: bitwise-exact Triton ``deepseek_v4_mhc.post`` for ``T > 384`` (60.1 ms + 22.5 GiB
-   temporary broadcast spike -> 4.36 ms, ``torch.equal == True``).
-2. ``XTIER_DS_MHC_BF16X3``: prepares SGLang's 3-term BF16 exact 24-bit mantissa mHC weights (``split_bf16_hc_weight``)
+   temporary broadcast spike -> 4.36 ms, ``torch.equal == True``; SM80+).
+2. ``XTIER_DS_MHC_INPLACE``: tile-safe in-place prefill ``mhc_post_combine_norm_prefill`` using standard FP32 PTX FMA
+   instructions (saves 1.88 GiB at 48K / 1.25 GiB at 32K per GPU; enabled on SM90+ Hopper/Blackwell).
+3. ``XTIER_DS_MHC_BF16X3``: prepares SGLang's 3-term BF16 exact 24-bit mantissa mHC weights (``split_bf16_hc_weight``)
    on SM120 without turning on ``SGLANG_OPT_DEEPGEMM_HC_PRENORM`` (which would call SM90/SM100-only
    ``tf32_hc_prenorm_gemm`` on unfused boundary layers), speeding fused mHC pre-norm from 5.55 ms to 1.94 ms per
    sublayer (-152 ms per 48K chunk).
-3. ``XTIER_DS_MXFP8_AUTOTUNE``: keeps ``b12x`` pinned for decode / small turns (``< 512`` rows) while routing large
+4. ``XTIER_DS_MXFP8_AUTOTUNE``: keeps ``b12x`` pinned for decode / small turns (``< 512`` rows) while routing large
    prefill MXFP8 dense linears (``>= 512`` rows) in ``_b12x_or_cutlass_mxfp8_linear`` to autotuned ``cutlass`` and
    extending ``DeepseekV4ForCausalLM.autotune_prefill_kernels`` to ``is_flashinfer_cutlass()`` (1,156 ms on ``b12x`` ->
    815 ms on tuned ``cutlass`` per 40 layers at M=49,152, ``torch.equal == True``).
@@ -450,7 +452,7 @@ def install(registry, hook_type):
     cap = torch.cuda.get_device_capability()
     if os.environ.get('XTIER_DS_MHC_POST_TRITON', '1') != '0' and cap[0] >= 8:
         registry.register(MHC_POST, _post_hook, hook_type.AROUND)
-    if _inplace_enabled() and cap[0] >= 10:
+    if _inplace_enabled() and cap[0] >= 9:
         registry.register(MHC_POST_COMBINE_NORM_PREFILL, _post_combine_norm_prefill_hook, hook_type.AROUND)
     if os.environ.get('XTIER_DS_MHC_BF16X3', '1') != '0' and cap == (12, 0):
         registry.register(REFRESH_MHC, _refresh_mhc_hook, hook_type.AROUND)

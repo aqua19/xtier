@@ -47,6 +47,7 @@ English: [README](README.en.md) · [Quick start](quickstart.en.md)
 | [inkling2-small-pro5000-nps4](../configs/inkling2-small-pro5000-nps4/) | Inkling-2-Small，RTX PRO 5000 72GB + 2× EPYC 9334 | 默认方案 A+（2% 冷尾，64K 单块）与方案 B2（`cold=off`） |
 | [hy4-flash-pro5000-nps4](../configs/hy4-flash-pro5000-nps4/) | Hunyuan-4-Flash NVFP4，RTX PRO 5000 72GB + 2× EPYC 9334 | 1M 上下文 + 原生 DFly2 投机解码 |
 | [ds41-pro5000-nps4](../configs/ds41-pro5000-nps4/) | DeepSeek V4.1 Flash 1214 / 1017，RTX PRO 5000 72GB + 2× EPYC 9334 | 测速用的配置 |
+| [ds41-h200-tp2](../configs/ds41-h200-tp2/README.md) | DeepSeek V4.1 Flash 1214，2× NVIDIA H200 141GB（SM90） | L0–19 全驻 + L20–39 弹性热槽配置（待实机标定） |
 | [ds41-mini-5090sim](../configs/ds41-mini-5090sim/) | 同上，模拟 32 GB 显存 + 128 GB 内存 | [最小化运行](../README.md#最小化运行32-gb-显存--128-gb-内存跑-deepseek-v41-flash-1017) |
 | [glm53-pro5000-nps4](../configs/glm53-pro5000-nps4/README.md) | GLM-5.3 Flash，RTX PRO 5000 | 测速用的配置 |
 | [glm53-2x5070ti-zen2](../configs/glm53-2x5070ti-zen2/README.md) | GLM-5.3 Flash，2× RTX 5070 Ti + 2× EPYC 7642 | 已准备，还没有在这类机器上跑过 |
