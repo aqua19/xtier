@@ -190,6 +190,24 @@ def _check_h200_config():
         assert '--disable-custom-all-reduce' in flags_pcie
         assert '--engram-config' not in flags_pcie
 
+        # Dry-run offline bundle packager & container launcher
+        offline_dir = ROOT / 'configs' / 'ds41-h200-tp2' / 'offline'
+        res_pack = subprocess.run(
+            [bash, str(offline_dir / 'pack_offline_bundle.sh')],
+            env={**os.environ, 'DRYRUN': '1'}, capture_output=True, text=True, check=False,
+        )
+        assert res_pack.returncode == 0, res_pack.stderr
+        assert 'DRIVER_VER=595.112.13' in res_pack.stdout
+
+        res_start = subprocess.run(
+            [bash, str(offline_dir / 'start_container.sh')],
+            env={**os.environ, 'MODEL_DIR': '/tmp/fake-ds41-1214', 'DRYRUN': '1'},
+            capture_output=True, text=True, check=False,
+        )
+        assert res_start.returncode == 0, res_start.stderr
+        start_args = res_start.stdout.splitlines()
+        assert '--ipc=host' in start_args and 'memlock=-1' in start_args and '--cap-add=SYS_NICE' in start_args
+
 
 def main() -> None:
     try:

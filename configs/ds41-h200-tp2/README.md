@@ -73,3 +73,11 @@ M=/path/to/DeepSeek-V4.1-Flash-1214 PY=/path/to/env/bin/python DSPARK=1 \
 2. **`XTIER_DOWN_PRECISION=bf16` vs `tf32`**: H200 BF16 Tensor Core peak (989 TFLOPS) is 2× TF32 (495 TFLOPS); verify `bench/copy_test.py` (`0/8` diffs) and PPL (`ΔNLL < 0.002`) before adopting `bf16`.
 3. **`ENGRAM=nvme`**: On hosts with ≤512 GiB RAM (under `split-full` or `uniform`), pass `ENGRAM=nvme XTIER_ENGRAM_CACHE_GIB=8`.
 4. **Clients sending `min_p`**: SGLang's DSpark speculative decoding rejects `min_p > 0`; disable `min_p` (or set `0`) in client presets.
+
+## Air-Gapped / Completely Offline Deployment
+
+For isolated intranet servers (fresh Ubuntu 24.04 LTS, Route A via Docker), see [`offline/README.md`](offline/README.md):
+
+- `offline/Dockerfile.h200-offline` — Pre-bakes Python 3.12, PyTorch 2.15 (`cu130`), SGLang `22cc4c02cb`, XTier, `flashinfer-cubin==0.7.7`, and `flashinfer-jit-cache==0.7.7` with offline defaults.
+- `offline/pack_offline_bundle.sh` — One-command internet-side packager for matched Ubuntu 24.04 GA kernel/headers, build deps, NVIDIA driver `595.112.13` (+ Fabric Manager), Docker Engine, NVIDIA Container Toolkit, and the zstd-compressed image archive + `SHA256SUMS`.
+- `offline/install_host_offline.sh` & `offline/start_container.sh` — Two-phase offline host installer and container launcher with mandatory `--ipc=host`, `--ulimit memlock=-1`, `SYS_NICE`, and persistent JIT cache mounts.

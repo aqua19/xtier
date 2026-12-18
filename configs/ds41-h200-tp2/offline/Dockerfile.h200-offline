@@ -1,0 +1,88 @@
+# Offline runtime image for DeepSeek-V4.1-Flash-1214 on 2x NVIDIA H200 141 GB (SM90 Hopper)
+# Target host OS: Ubuntu 24.04 LTS with NVIDIA Data Center Driver >= 595.45.04 (CUDA 13.2) or >= 580 (CUDA 13.x compat)
+#
+# Build from the xtier repository root on any internet-connected x86_64 Linux box (no GPU required):
+#   docker build --platform linux/amd64 \
+#     -f configs/ds41-h200-tp2/offline/Dockerfile.h200-offline \
+#     -t xtier-h200-ds41:v0.2.3 .
+#
+# Important: Inside the air-gapped H200 host, run `bash tools/build_engine.sh "$CUDA_HOME"` once on the target
+# CPU so libxtier_engine_avx512.so gets tuned to the real Xeon/EPYC vendor and libxtier_mailbox.so links against
+# the host's mapped libcuda.so.1.
+
+FROM ubuntu:24.04
+
+ARG SGLANG_REPO=https://github.com/sgl-project/sglang.git
+ARG SGLANG_COMMIT=22cc4c02cb
+ARG PYTORCH_INDEX=https://download.pytorch.org/whl/cu130
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG FLASHINFER_VERSION=0.7.7
+ARG FLASHINFER_CUBIN_INDEX=https://flashinfer.ai/whl
+ARG FLASHINFER_JIT_INDEX=https://flashinfer.ai/whl/cu130
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PIP_INDEX_URL=${PIP_INDEX_URL} \
+    PATH="/opt/xtier-env/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# 1. System toolchain and NUMA / io_uring runtime deps for air-gapped C++ engine & FlashInfer JIT compilation
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.12 python3.12-venv python3.12-dev \
+    build-essential g++ cmake ninja-build git curl ca-certificates \
+    numactl libnuma-dev liburing-dev pkg-config pciutils zstd \
+    && rm -rf /var/lib/apt/lists/*
+
+# 2. Isolated Python 3.12 virtualenv + pinned build tools (keep venv ninja pinned to prevent FlashInfer rebuilds)
+RUN python3.12 -m venv /opt/xtier-env \
+    && /opt/xtier-env/bin/pip install --no-cache-dir -U \
+       pip wheel setuptools==84.2.1 cmake ninja==1.13.2 \
+       setuptools-scm==10.3.4 setuptools-rust==1.13.0
+
+# 3. Copy the local xtier checkout (preserving .git metadata) and fetch the exact tested SGLang commit
+WORKDIR /opt/src/xtier
+COPY . /opt/src/xtier
+
+RUN mkdir -p /opt/src/sglang \
+    && git -C /opt/src/sglang init \
+    && git -C /opt/src/sglang remote add origin "${SGLANG_REPO}" \
+    && git -C /opt/src/sglang fetch --depth 1 origin "${SGLANG_COMMIT}" \
+    && git -C /opt/src/sglang checkout FETCH_HEAD
+
+# 4. Install PyTorch 2.15 (cu130) and create libcudart.so / lib64 symlinks required by JIT builds
+RUN /opt/xtier-env/bin/pip install --no-cache-dir \
+      torch==2.15.0 torchvision==0.29.2 torchaudio==2.11.1 torchcodec==0.17.0 \
+      --index-url "${PYTORCH_INDEX}" \
+    && CU=/opt/xtier-env/lib/python3.12/site-packages/nvidia/cu13 \
+    && ln -sf libcudart.so.13 "$CU/lib/libcudart.so" \
+    && ln -sfn lib "$CU/lib64"
+
+# 5. Install SGLang (without Rust extensions or isolated build fetches) pinned to xtier/constraints.txt + XTier plugin
+RUN SGLANG_BUILD_RUST_EXTS=none /opt/xtier-env/bin/pip install --no-cache-dir --no-build-isolation \
+      -c /opt/src/xtier/constraints.txt -e /opt/src/sglang/python \
+    && /opt/xtier-env/bin/pip install --no-cache-dir --no-build-isolation --no-deps -e /opt/src/xtier
+
+# 6. Pre-install FlashInfer cubin & cu130 jit-cache so runtime never attempts to contact flashinfer.ai offline
+RUN /opt/xtier-env/bin/pip install --no-cache-dir --no-deps \
+      "flashinfer-cubin==${FLASHINFER_VERSION}" --index-url "${FLASHINFER_CUBIN_INDEX}" \
+    && /opt/xtier-env/bin/pip install --no-cache-dir --no-deps \
+      "flashinfer-jit-cache==${FLASHINFER_VERSION}" --index-url "${FLASHINFER_JIT_INDEX}"
+
+# 7. Default offline / SM90 environment variables
+ENV CUDA_HOME=/opt/xtier-env/lib/python3.12/site-packages/nvidia/cu13 \
+    PATH="/opt/xtier-env/bin:/opt/xtier-env/lib/python3.12/site-packages/nvidia/cu13/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    HF_DATASETS_OFFLINE=1 \
+    DO_NOT_TRACK=1 \
+    FLASHINFER_DISABLE_VERSION_CHECK=1 \
+    FLASHINFER_CUDA_ARCH_LIST=9.0a \
+    TVM_FFI_CUDA_ARCH_LIST=9.0a \
+    NO_PROXY=127.0.0.1,localhost,::1 \
+    no_proxy=127.0.0.1,localhost,::1
+
+# Static repo sanity check at image build time (no GPU required)
+RUN /opt/xtier-env/bin/python tools/repo_check.py \
+    && /opt/xtier-env/bin/python tests/ds_sm90_hooks_check.py
+
+WORKDIR /opt/src/xtier
+CMD ["bash"]
